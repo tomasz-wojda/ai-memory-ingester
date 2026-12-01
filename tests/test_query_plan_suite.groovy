@@ -80,6 +80,10 @@ class TestQueryPlanSuite {
         verify('prefix term is explicit', QueryPlanner.plan('retent*').explicit == true)
         verify('column filter is explicit', QueryPlanner.plan('file_path:kd11 foo').explicit == true)
         verify('parentheses are explicit', QueryPlanner.plan('kd11 AND (x OR y)').explicit == true)
+        Map sentence = QueryPlanner.plan('find tab (session) where we fixed ARGOCD Portal Zlecen')
+        verify('parentheses in a sentence without an operator are plain punctuation', sentence.explicit == false && !sentence.strict.contains('(') && !sentence.strict.contains(')') && sentence.relaxed != null)
+        verify('parentheses around an operator query stay', QueryPlanner.plan('(a OR b) AND c').strict == '(a OR b) AND c' && QueryPlanner.plan('(a OR b) AND c').explicit == true)
+        verify('a lone parenthesis in a sentence does not break the query', QueryPlanner.plan('what is this (maybe').explicit == false)
         verify('lower-case or is a normal word', QueryPlanner.plan('this or that setup').explicit == false)
 
         Map punctuated = QueryPlanner.plan('kube-core/uat.values.yaml pinned?') as Map

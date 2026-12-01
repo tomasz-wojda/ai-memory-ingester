@@ -106,11 +106,11 @@ Owner-typed phrases (like q001) still work and go into the same `queries.tsv` wi
 
 1. [x] Feasibility check and the miner `bench/gold_mine.py` (output `data/eval/real/mined/sessions.tsv`).
 2. [ ] Owner: answer section 11; mark sessions to exclude (circular or sensitive).
-3. [ ] Select the sessions (section 7) and write the selection into `queries.tsv` (`source`, `session`, `started_at`).
-4. [ ] Build the as-of snapshot builder (section 5): time cut of turns and artifacts, `prompt.log` cut by entry, the session and later ones removed; one snapshot per distinct day.
-5. [ ] Draft the ledgers from the session transcripts (section 6), blind to the five methods; owner adjudication.
-6. [ ] Extend `bench/gold_collect.py`: per-session snapshot, method 1a replay and 1b, new `queries.tsv` columns.
-7. [ ] Pilot with 6 sessions (Phase 1 and Phase 2); report the effort and fix the rules.
+3. [~] Select the sessions (section 7) (pilot: q002 to q007 selected) and write the selection into `queries.tsv` (`source`, `session`, `started_at`).
+4. [x] Build the as-of snapshot builder (section 5): time cut of turns and artifacts, `prompt.log` cut by entry, the session and later ones removed; one snapshot per distinct day.
+5. [~] Draft the ledgers from the session transcripts (section 6), blind to the five methods; owner adjudication. (Drafts for the pilot are written; adjudication is open.)
+6. [x] Extend `bench/gold_collect.py`: per-session snapshot, method 1a replay and 1b, new `queries.tsv` columns.
+7. [~] Pilot with 6 sessions (Phase 1 done on 2026-12-01; Phase 2 open); report the effort and fix the rules.
 8. [ ] Run the full selection; score; report in `docs/` with the decision log entry.
 9. [ ] `py_compile`, `git status` (nothing under `data/eval/real/` tracked), commit handoff, record the turn.
 

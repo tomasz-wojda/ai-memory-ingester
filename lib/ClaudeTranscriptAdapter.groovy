@@ -154,7 +154,7 @@ class ClaudeTranscriptAdapter {
             'attachment', 'queue-operation', 'atis-latch', 'last-prompt', 'system',
             'file-history-snapshot', 'file-history-delta', 'ai-title', 'mode', 'permission-mode',
             'cost-state', 'custom-title', 'agent-name', 'api-request-shape', 'api-request', 'api-request-blob', 'tools-used',
-            'continued-in'
+            'continued-in', 'session-owner'
         ]
     }
 

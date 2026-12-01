@@ -24,7 +24,8 @@ MAX_ITEMS = 20
 TAIL_LINES = 400
 GREP_WORDS = 3
 REPEATS = 3
-METHODS = ['01-prompt-log', '02-engine-current', '03-bm25', '04-mmarco', '05-bge']
+WARM_QUERY = 'jenkins pipeline deploy'
+METHODS = ['01a-prompt-log-as-done', '01b-prompt-log', '02-engine-current', '02b-engine-ticket', '03-bm25', '04-mmarco', '05-bge']
 STOP = set('the and for are was with from that this have has not but you your what how why when where which who all can '
            'jak co czy dla się jest oraz przez nie lub ale tak już jako ten ta to na do w z o u po przy aby tego były była było'.split())
 ENTRY_START = '--- PROMPT LOG ENTRY'
@@ -74,6 +75,69 @@ def normalize_user(text):
 
 def normalize_assistant(text):
     return re.sub(r'^[A-Z]+ \u2014 ', '', (text or '').strip())[:60]
+
+
+def cut_number(start):
+    connection = sqlite3.connect(f'file:{common.DATA_DIR / "convo.db"}?mode=ro', uri=True)
+    dated = []
+    try:
+        for name, head in connection.execute("SELECT file_name, substr(content, 1, 400) FROM documents WHERE source_archive = 'chat:turns'"):
+            instant = task_corpus.parse_instant(head)
+            number = common.number(name)
+            if instant is not None and number is not None:
+                dated.append((number, instant))
+    finally:
+        connection.close()
+    dated.sort()
+    for index in range(len(dated) - 20):
+        if all(instant >= start for _, instant in dated[index:index + 20]):
+            return dated[index][0] - 1
+    return dated[-1][0]
+
+
+def build_asof_snapshot(query_id, started_at):
+    target = ROOT / 'asof' / query_id
+    if target.exists():
+        return target
+    start = datetime.fromisoformat(started_at).astimezone(timezone.utc)
+    fallback = cut_number(start)
+    target.mkdir(parents=True)
+    (target / 'datasets.json').write_bytes((common.DATA_DIR / 'datasets.json').read_bytes())
+    removed = {}
+    for name in ('convo.db', 'artifacts.db', 'worklogs.db'):
+        task_corpus.backup(common.DATA_DIR / name, target / name)
+    for name, archive in (('convo.db', 'chat:turns'), ('artifacts.db', 'chat:artifacts'), ('worklogs.db', None)):
+        connection = sqlite3.connect(target / name)
+        doomed = []
+        if archive is None:
+            doomed = [row[0] for row in connection.execute('SELECT id FROM documents')]
+        else:
+            for doc_id, file_name, head in connection.execute('SELECT id, file_name, substr(content, 1, 700) FROM documents WHERE source_archive = ?', (archive,)).fetchall():
+                instant = task_corpus.parse_instant(head)
+                number = common.number(file_name)
+                if instant is None:
+                    if archive == 'chat:artifacts' or number is None or number > fallback:
+                        doomed.append(doc_id)
+                elif instant >= start:
+                    doomed.append(doc_id)
+        task_corpus.delete_ids(connection, doomed)
+        task_corpus.finish(connection)
+        connection.close()
+        removed[archive or 'worklog archives (all)'] = len(doomed)
+    original = (common.WORKSPACE_ROOT / 'prompt.log').read_text(encoding='utf-8', errors='replace').split('\n')
+    drop = set()
+    for entry_start, entry_end in prompt_log_entries(original):
+        stamp = next((re.match(r'TIMESTAMP:\s*(\S+)', original[i]) for i in range(entry_start + 1, min(entry_end, entry_start + 4)) if original[i].startswith('TIMESTAMP:')), None)
+        when = task_corpus.parse_instant(f'timestamp: "{stamp.group(1)}"') if stamp else None
+        if when is None or when >= start:
+            drop.update(range(entry_start, entry_end + 1))
+    kept = [line for number, line in enumerate(original) if number not in drop]
+    (target / 'prompt.log').write_text('\n'.join(kept), encoding='utf-8')
+    manifest = {'created_at': datetime.now(timezone.utc).isoformat(), 'as_of': start.isoformat(), 'fallback_turn_number': fallback, 'removed': removed,
+                'prompt_log': {'lines_original': len(original), 'lines_kept': len(kept), 'new_style_entries_removed_lines': len(drop)},
+                'fingerprints': {n: snapshot.content_fingerprint(target / n) for n in ('convo.db', 'artifacts.db', 'worklogs.db')}}
+    (target / 'snapshot.json').write_text(json.dumps(manifest, indent=1), encoding='utf-8')
+    return target
 
 
 def build_snapshot(session_id):
@@ -261,6 +325,90 @@ def method_prompt_log(query, folder, snapshot_dir, lines_text):
                  raw={'raw-tail.txt': tail_text, 'raw-grep.txt': grep_text})
 
 
+def numbered(lines, first):
+    return '\n'.join(f'{first + index}|{line}' for index, line in enumerate(lines))
+
+
+def shell_pattern(command):
+    found = re.search(r'(?:grep|rg)\s+(?:-[A-Za-z0-9]+\s+)*(?:-e\s+)?["\']?([^"\' |]+)', command)
+    return found.group(1) if found else None
+
+
+def replay_call(call, lines):
+    tool = call.get('tool')
+    if tool == 'read':
+        offset, limit = call.get('offset'), call.get('limit')
+        if offset is None and limit is None:
+            chosen = lines[-TAIL_LINES:]
+            return numbered(chosen, len(lines) - len(chosen) + 1), 'a whole-file read is approximated by the last 400 lines'
+        if offset is None:
+            return numbered(lines[:limit], 1), 'read from the start'
+        if offset < 0:
+            chosen = lines[offset:]
+            chosen = chosen[:limit] if limit else chosen
+            return numbered(chosen, len(lines) + offset + 1), 'read from the end'
+        return numbered(lines[offset - 1:offset - 1 + (limit or 2000)], offset), 'read at an offset of the original log; line numbers can differ after the as-of cut'
+    pattern, context = None, 0
+    if tool == 'grep':
+        pattern, context = call.get('pattern'), int(call.get('context') or 0)
+        flags = re.I if call.get('ignore_case') else 0
+    elif tool == 'shell':
+        command = call.get('command', '')
+        tail = re.search(r'tail\s+(?:-n\s*|-)(\d+)', command)
+        if tail:
+            count = int(tail.group(1))
+            return numbered(lines[-count:], len(lines) - count + 1), 'shell tail replayed'
+        pattern, flags = shell_pattern(command), re.I if re.search(r'\s-[A-Za-z]*i', command) else 0
+    if not pattern:
+        return '', 'not replayable'
+    try:
+        expression = re.compile(pattern, flags)
+    except re.error:
+        return '', 'pattern is not valid in Python'
+    hits = [index for index, line in enumerate(lines) if expression.search(line)]
+    keep = sorted({j for index in hits for j in range(max(0, index - context), min(len(lines), index + context + 1))})
+    return '\n'.join(f'{j + 1}:{lines[j]}' for j in keep), f'{len(hits)} matching lines'
+
+
+def method_replay(query, folder, snapshot_dir, lines_text):
+    calls = json.loads(query.get('agent_calls') or '[]')
+    lines = lines_text.split('\n')
+    walls, blocks, notes = [], [], []
+    for _ in range(REPEATS):
+        started = time.perf_counter()
+        blocks, notes = [], []
+        for number, call in enumerate(calls, 1):
+            text, note = replay_call(call, lines)
+            blocks.append(f'### call {number}: {call.get("tool")} {json.dumps({k: v for k, v in call.items() if k != "tool"}, ensure_ascii=False)[:200]}\n{text}\n')
+            notes.append(note)
+        walls.append(time.perf_counter() - started)
+    context = ''.join(blocks).encode('utf-8')[:BUDGET_BYTES].decode('utf-8', errors='ignore')
+    write_method(folder, 'replay of the agent calls on the as-of prompt.log: ' + json.dumps(calls, ensure_ascii=False), None, context, walls, {'calls': calls, 'notes': notes})
+
+
+def method_ticket(query, folder, snapshot_dir):
+    env = dict(__import__('os').environ)
+    env.pop('AI_MEMORY_SERVICE_AUTOSTART', None)
+    env['AI_MEMORY_SERVICE_SOCKET'] = '/nonexistent/none.sock'
+    key = query['ticket']
+    ticket_command = ['./ai-memory-ingester', 'ticket', key, '--limit', str(MAX_ITEMS), '--json', '--rerank', 'off', '--data-dir', str(snapshot_dir)]
+    context_command = ['./ai-memory-ingester', 'context', '--ticket', key, '--budget', str(BUDGET_BYTES), '--rerank', 'off', '--data-dir', str(snapshot_dir)]
+    walls, rows, context_text = [], [], ''
+    for _ in range(REPEATS):
+        started = time.perf_counter()
+        done = subprocess.run(ticket_command, cwd=common.REPO, capture_output=True, text=True, timeout=600, env=env)
+        walls.append(time.perf_counter() - started)
+        out = done.stdout
+        rows = json.loads(out[out.index('['):]) if '[' in out else []
+    context_done = subprocess.run(context_command, cwd=common.REPO, capture_output=True, text=True, timeout=600, env=env)
+    context_text = context_done.stdout
+    items = normalize_engine(rows)
+    for item in items:
+        item['date'] = None
+    write_method(folder, ' '.join(ticket_command) + '  ;  ' + ' '.join(context_command), items, context_text, walls,
+                 {'returned_items': len(items), 'context_exit_code': context_done.returncode, 'note': 'the ticket command lists items; context.md is the output of the context command (the budgeted pack the agents use)'})
+
+
 def method_engine(query, folder, snapshot_dir, rerank, socket_path):
     walls, rows, code, command = [], [], 0, []
     degraded = False
@@ -311,18 +459,30 @@ def start_model_service(model_name, work):
     return process, socket_path
 
 
-def collect(queries, snapshot_dir, only):
-    manifest = json.loads((snapshot_dir / 'snapshot.json').read_text(encoding='utf-8'))
-    lines_text = (snapshot_dir / 'prompt.log').read_text(encoding='utf-8')
+def query_snapshot(query, default_dir):
+    if (query.get('source') or 'owner') == 'session':
+        return build_asof_snapshot(query['id'], query['started_at'])
+    return default_dir
+
+
+def collect(queries, default_dir, only):
     test_root = ROOT / 'test'
     failures = []
     for query in queries:
+        snapshot_dir = query_snapshot(query, default_dir)
+        manifest = json.loads((snapshot_dir / 'snapshot.json').read_text(encoding='utf-8'))
+        lines_text = (snapshot_dir / 'prompt.log').read_text(encoding='utf-8')
         base = test_root / query['id']
         base.mkdir(parents=True, exist_ok=True)
-        (base / 'query.json').write_text(json.dumps({**query, 'snapshot': manifest['created_at'], 'journal_sequence': manifest['journal_sequence'], 'excluded': manifest['excluded']}, indent=1, ensure_ascii=False), encoding='utf-8')
-        for method, runner in (('01-prompt-log', lambda q, f: method_prompt_log(q, f, snapshot_dir, lines_text)),
-                               ('02-engine-current', lambda q, f: method_engine(q, f, snapshot_dir, 'off', None)),
-                               ('03-bm25', lambda q, f: method_bm25(q, f, snapshot_dir))):
+        (base / 'query.json').write_text(json.dumps({**query, 'snapshot': manifest, 'snapshot_dir': str(snapshot_dir)}, indent=1, ensure_ascii=False), encoding='utf-8')
+        arms = [('01b-prompt-log', lambda q, f: method_prompt_log(q, f, snapshot_dir, lines_text)),
+                ('02-engine-current', lambda q, f: method_engine(q, f, snapshot_dir, 'off', None)),
+                ('03-bm25', lambda q, f: method_bm25(q, f, snapshot_dir))]
+        if query.get('ticket'):
+            arms.insert(2, ('02b-engine-ticket', lambda q, f: method_ticket(q, f, snapshot_dir)))
+        if query.get('agent_calls'):
+            arms.insert(0, ('01a-prompt-log-as-done', lambda q, f: method_replay(q, f, snapshot_dir, lines_text)))
+        for method, runner in arms:
             if only and method not in only:
                 continue
             try:
@@ -340,9 +500,10 @@ def collect(queries, snapshot_dir, only):
             process, socket_path = start_model_service(model, work)
             for query in queries:
                 try:
-                    if not common.warm_up(socket_path, query['phrase'], snapshot_dir):
+                    query_dir = query_snapshot(query, default_dir)
+                    if not common.warm_up(socket_path, WARM_QUERY, query_dir):
                         raise RuntimeError('the service did not score a warm-up request')
-                    method_engine(query, test_root / query['id'] / method, snapshot_dir, 'on', socket_path)
+                    method_engine(query, test_root / query['id'] / method, query_dir, 'on', socket_path)
                     print(query['id'], method, 'ok', flush=True)
                 except Exception as error:
                     failures.append((query['id'], method, repr(error)))
@@ -359,15 +520,17 @@ def collect(queries, snapshot_dir, only):
 
 def blind_labels(queries):
     for query in queries:
-        folder = ROOT / 'test' / query['id'] / 'phase2'
+        base = ROOT / 'test' / query['id']
+        folder = base / 'phase2'
         folder.mkdir(parents=True, exist_ok=True)
         target = folder / 'blind-map.json'
         if target.exists():
             continue
+        present = [m for m in METHODS if (base / m).is_dir()]
         generator = random.Random(f"{1}:{query['id']}")
-        labels = list('ABCDE')
+        labels = list('ABCDEF')[:len(present)]
         generator.shuffle(labels)
-        target.write_text(json.dumps(dict(zip(labels, METHODS)), indent=1), encoding='utf-8')
+        target.write_text(json.dumps(dict(zip(labels, present)), indent=1), encoding='utf-8')
 
 
 def read_queries(selected):

@@ -23,7 +23,7 @@ class QueryPlanner {
      * @return Map with raw, strict, relaxed, explicit, terms, stop_words_removed, language_guess
      */
     static Map plan(String raw) {
-        String text = (raw ?: '').trim()
+        String text = stripPlainParentheses((raw ?: '').trim())
         boolean explicit = isExplicit(text)
         List<String> tokens = tokensOf(text)
         List<String> removed = []
@@ -66,6 +66,19 @@ class QueryPlanner {
         return text.tokenize(' ').any { String token ->
             token in OPERATORS || token.endsWith('*') || token ==~ /^(file_path|file_name|content|source_archive|extension):.*/
         }
+    }
+
+    /**
+     * Parentheses are boolean syntax only next to an explicit operator. In a plain sentence ("find tab (session) where")
+     * they are punctuation, and FTS5 rejects them, so they are replaced by spaces.
+     *
+     * @param text Query terms
+     * @return The text, without parentheses when no operator is present
+     */
+    static String stripPlainParentheses(String text) {
+        if (!text || !(text.contains('(') || text.contains(')'))) return text
+        boolean operator = text.tokenize(' \t\r\n').any { String token -> token in OPERATORS }
+        return operator ? text : text.replaceAll(/[()]/, ' ').replaceAll(/\s+/, ' ').trim()
     }
 
     private static List<String> tokensOf(String text) {

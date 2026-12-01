@@ -48,6 +48,21 @@ def session_starts(workspace_slug):
     return starts
 
 
+def replay_calls(calls):
+    out = []
+    for name, payload in calls:
+        low = json.dumps(payload, ensure_ascii=False).lower()
+        if 'prompt.log' not in low:
+            continue
+        if name in ('Read', 'ReadFile'):
+            out.append({'tool': 'read', 'offset': payload.get('offset'), 'limit': payload.get('limit')})
+        elif name in ('Grep', 'rg'):
+            out.append({'tool': 'grep', 'pattern': payload.get('pattern'), 'ignore_case': bool(payload.get('-i') or payload.get('i')), 'context': payload.get('-C') or payload.get('context')})
+        elif name == 'Shell':
+            out.append({'tool': 'shell', 'command': str(payload.get('command', ''))[:400]})
+    return out
+
+
 def classify(calls):
     forms, patterns, tails, engine = set(), [], [], []
     resume = sweep = False
@@ -109,6 +124,7 @@ def mine(workspace_slug):
             'prompt_log_forms': ','.join(sorted(forms)), 'grep_patterns': ' | '.join(patterns), 'tail_n': ','.join(tails), 'engine_queries': ' | '.join(engine),
             'read_resume': 'yes' if resume else '', 'ran_sweep': 'yes' if sweep else '',
             'candidate': 'yes' if (forms and len(query) >= MIN_CHARS and not CONTINUATION.match(query)) else '',
+            'agent_calls': json.dumps(replay_calls(calls[:CALL_LIMIT]), ensure_ascii=False),
             'first_message': query.replace('\n', '\\n'),
         })
     return rows

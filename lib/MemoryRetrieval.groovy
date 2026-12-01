@@ -588,7 +588,7 @@ class MemoryRetrieval {
     }
 
     private static ParsedQuery parseQuery(String queryText, Map options) {
-        String text = (queryText ?: '').trim()
+        String text = QueryPlanner.stripPlainParentheses((queryText ?: '').trim())
         String ticket = options.ticket_facet?.toString()
         String terms = text
         if (!ticket && multiTicketBooleanQuery(text)) {

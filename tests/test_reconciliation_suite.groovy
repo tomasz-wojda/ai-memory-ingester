@@ -132,11 +132,13 @@ class TestReconciliationSuite {
             '{"type":"api-request","id":"i","sessionId":"s","shapeHash":"h","timestamp":"2026-10-31T00:00:00Z","version":1}',
             '{"type":"api-request-blob","hash":"h","message":{},"sessionId":"s"}',
             '{"type":"tools-used","sessionId":"s","tools":["Read"]}',
-            '{"type":"continued-in","sessionId":"s","continuedInSessionId":"n","timestamp":"2026-10-31T00:00:00Z"}'
+            '{"type":"continued-in","sessionId":"s","continuedInSessionId":"n","timestamp":"2026-10-31T00:00:00Z"}',
+            '{"type":"session-owner","accountUuid":"00000000-0000-0000-0000-000000000001","organizationUuid":"00000000-0000-0000-0000-000000000002","sessionId":"s"}'
         ].join('\n') + '\n'
         transcript.setText(control + transcript.getText('UTF-8'), 'UTF-8')
         Map parsed = ClaudeTranscriptAdapter.parseFile(transcript) as Map
         verify('claude control records do not fail the parse', (parsed.turns as List).size() == 1)
+        verify('a session-owner record is ignored and its account ids are not kept', !parsed.toString().contains('00000000-0000-0000-0000-000000000001'))
         tempRoot.deleteDir()
     }
 

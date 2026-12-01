@@ -180,12 +180,20 @@ The collected files hold internal conversation text and may hold personal data. 
 - Timings for q001 (cold / warm, process start included): method 1 0.29 / 0.29 s; method 2 1.09 / 0.98 s; method 3 0.02 / 0.02 s; method 4 1.87 / 1.26 s; method 5 10.46 / 1.09 s (the first call loads the 2.1 GB model).
 - Phase 2 for q001 needs the owner's ledger (section 6.2, step 1), written before the results are opened.
 
+## Execution note, 2026-12-01 (pilot q002 to q007)
+
+- Phase 1 ran for q002 to q007 (session-mined queries) on as-of snapshots, with the arms 1a (replay of the agent's own `prompt.log` calls), 1b, 2, 2b (engine `ticket` and `context`), 3, 4 and 5. Results are in `data/eval/real/test/` (not tracked).
+- Fault 1: the warm-up with each query's own phrase failed on as-of snapshots for the arms 4 and 5. The warm-up now uses the fixed phrase `jenkins pipeline deploy`. Arms 4 and 5 were rerun (12 runs ok).
+- Fault 2: a query with parentheses and no boolean operator gave `fts5: syntax error` (q002, q003 returned 0 engine items). Cause: the strict query used the raw terms. Fix: `QueryPlanner.stripPlainParentheses`, called in `QueryPlanner.plan` and in `MemoryRetrieval.parseQuery`; parentheses next to AND, OR, NOT or NEAR stay boolean syntax. Tests added (122 pass). After the fix, arms 2, 4 and 5 return 19 items (q002) and 20 items (q003).
+- q006 is a control: the as-of memory holds nothing about KD-7242, and the `ticket` command returns 0 items.
+- Ledger drafts for the pilot are in `test/q002..q007/phase2/ledger-draft.md`. They wait for the owner's adjudication.
+
 ## IMPLEMENTATION CHECKLIST
 
 1. [ ] Owner: provide the phrases (`queries.tsv`) and answer the open questions of section 11.
 2. [x] Freeze the snapshot (`sweep-memory`, cutoff, hashes, data copy) and list the exclusions.
 3. [x] Write `bench/gold_collect.py` (methods 1 to 5, folder layout, `meta.json`, failures, blind map).
-4. [~] Dry run on 2 queries (done on q001 only on 2026-11-10); check the folders, the budget, the exclusions and the determinism.
+4. [x] Dry run on 2 queries (q001 on 2026-11-10; q002 to q007 on 2026-12-01); check the folders, the budget, the exclusions and the determinism.
 5. [ ] Pilot: 6 queries, Phase 1 and Phase 2; report the effort and fix the rules.
 6. [ ] Full set: Phase 1 for all queries.
 7. [ ] Write `bench/gold_score.py` (score sheets from the ledgers, ranks per category, bootstrap, tables) and test it on the pilot.

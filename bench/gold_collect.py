@@ -19,8 +19,16 @@ import snapshot
 import task_corpus
 
 ROOT = common.REPO / 'data/eval/real'
-BUDGET_BYTES = 22000
-MAX_ITEMS = 20
+DEFAULT_BUDGET_BYTES = 22000
+DEFAULT_MAX_ITEMS = 20
+BUDGET_BYTES = DEFAULT_BUDGET_BYTES
+MAX_ITEMS = DEFAULT_MAX_ITEMS
+
+
+def test_folder():
+    if BUDGET_BYTES == DEFAULT_BUDGET_BYTES and MAX_ITEMS == DEFAULT_MAX_ITEMS:
+        return 'test'
+    return f'test-b{BUDGET_BYTES}-n{MAX_ITEMS}'
 TAIL_LINES = 400
 GREP_WORDS = 3
 REPEATS = 3
@@ -255,7 +263,7 @@ def write_method(folder, command_text, items, context, walls, extra_meta, raw=No
     dates = sorted(i['date'] for i in (items or []) if i.get('date'))
     meta = {'wall_cold_s': round(walls[0], 3), 'wall_warm_s': round(statistics.median(walls[1:] or walls), 3), 'walls_s': [round(w, 3) for w in walls],
             'context_bytes': len(context.encode('utf-8')), 'items_in_context': len(items) if items is not None else None,
-            'date_first': dates[0] if dates else None, 'date_last': dates[-1] if dates else None, **extra_meta}
+            'date_first': dates[0] if dates else None, 'date_last': dates[-1] if dates else None, 'budget_bytes': BUDGET_BYTES, 'max_items': MAX_ITEMS, **extra_meta}
     if items:
         counts = {}
         for item in items:
@@ -466,7 +474,7 @@ def query_snapshot(query, default_dir):
 
 
 def collect(queries, default_dir, only):
-    test_root = ROOT / 'test'
+    test_root = ROOT / test_folder()
     failures = []
     for query in queries:
         snapshot_dir = query_snapshot(query, default_dir)
@@ -520,7 +528,7 @@ def collect(queries, default_dir, only):
 
 def blind_labels(queries):
     for query in queries:
-        base = ROOT / 'test' / query['id']
+        base = ROOT / test_folder() / query['id']
         folder = base / 'phase2'
         folder.mkdir(parents=True, exist_ok=True)
         target = folder / 'blind-map.json'
@@ -545,7 +553,11 @@ def main():
     parser.add_argument('--session', default='b1979cf6-59bd-48dd-980e-12a34661c4e4')
     parser.add_argument('--queries', default='')
     parser.add_argument('--methods', default='')
+    parser.add_argument('--budget', type=int, default=DEFAULT_BUDGET_BYTES)
+    parser.add_argument('--items', type=int, default=DEFAULT_MAX_ITEMS)
     args = parser.parse_args()
+    global BUDGET_BYTES, MAX_ITEMS
+    BUDGET_BYTES, MAX_ITEMS = args.budget, args.items
     ROOT.mkdir(parents=True, exist_ok=True)
     selected = set(filter(None, args.queries.split(',')))
     if args.command == 'snapshot':

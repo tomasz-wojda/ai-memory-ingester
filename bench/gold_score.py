@@ -17,7 +17,7 @@ VERDICTS = {'useful', 'not useful', 'derivative'}
 AUTHORITY = {'worklog:chunks': 80, 'worklog:state': 80, 'chat:turns': 70, 'prompt.log': 70, 'chat:artifacts': 50}
 NOT_MEASURED = 'Not measured'
 BASELINE = '02-engine-current'
-SCORED_METHODS = ['01b-prompt-log', '02-engine-current', '03-bm25', '04-mmarco', '05-bge']
+SCORED_METHODS = ['01a-prompt-log-as-done', '01b-prompt-log', '02-engine-current', '02b-engine-ticket', '03-bm25', '04-mmarco', '05-bge']
 
 
 def test_dir(folder):
@@ -179,10 +179,12 @@ def report(folder, queries, unblind):
             query_ranks = [ranks({m: per_query[q][m][dimension][0] for m in per_query[q]})[method] for q in per_query if method in per_query[q]]
             means[(method, dimension)] = {q: per_query[q][method][dimension][0] for q in per_query if method in per_query[q]}
             cells.append(f'{statistics.fmean(values):.1f} ({statistics.fmean(query_ranks):.2f})' if values else NOT_MEASURED)
-        lines.append(f'| {method} | ' + ' | '.join(cells) + ' |')
+        count = sum(1 for q in per_query if method in per_query[q])
+        if count:
+            lines.append(f'| {method} (n={count}) | ' + ' | '.join(cells) + ' |')
     lines += ['', f'Paired bootstrap against {BASELINE} on tier_a_overall (10,000 resamples, seed 1):', '']
     for method in SCORED_METHODS:
-        if method == BASELINE:
+        if method == BASELINE or not means[(method, 'tier_a_overall')]:
             continue
         baseline = {(q,): value for q, value in means[(BASELINE, 'tier_a_overall')].items()}
         candidate = {(q,): value for q, value in means[(method, 'tier_a_overall')].items()}

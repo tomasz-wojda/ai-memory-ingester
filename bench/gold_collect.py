@@ -536,7 +536,7 @@ def blind_labels(queries):
             continue
         present = [m for m in METHODS if (base / m).is_dir()]
         generator = random.Random(f"{1}:{query['id']}")
-        labels = list('ABCDEF')[:len(present)]
+        labels = list('ABCDEFG')[:len(present)]
         generator.shuffle(labels)
         target.write_text(json.dumps(dict(zip(labels, present)), indent=1), encoding='utf-8')
 

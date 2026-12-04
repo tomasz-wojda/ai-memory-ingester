@@ -196,6 +196,9 @@ The collected files hold internal conversation text and may hold personal data. 
 - Rules fixed during the first pass: coverage counts only facts whose Basis contains `memory`; a derivative item counts as not useful; authority is the mean over useful items by archive (worklog 80, chat turn and `prompt.log` 70, `chat:artifacts` 50) and is 0 when a label has no useful item; recency is 100, 50 or 0 (100 for the newest relevant dated material, 50 for older relevant material, 0 for none); freshness is Not measured for a query with no latest-state fact (q004, q008), and then its Tier A overall is Not measured too.
 - Checks: key strings were searched in the packs and agreed with the judges' scores (q002, q003, q004, q005, q006, q007). Item rows without a block in the context were removed (q007 label E). Recency values from three judges were normalized to the 100, 50, 0 rule.
 - Controls with no answer in the memory: q006 and q008.
+- Defect found at the first unblind: `blind_labels` gave 6 labels (A to F) to 7 methods in the ticket queries q006 and q007, so `05-bge` was not judged there. Fixed (labels A to G); label G was judged later with the same rules.
+- First-pass result (Tier A overall, mean over 8 queries; q004 and q008 have no latest-state fact and are not in the overall): 01b grep 13.4, 02 engine 41.3, 03 bm25 40.9, 04 mmarco 42.9, 05 bge 46.5; 01a replay 0.0 (5 queries), 02b ticket 23.1 (2 queries). Paired bootstrap against method 2: bge +5.2 (interval 2.3 to 7.9, significant), mmarco +1.5 (not significant), bm25 -0.4 (not significant), 01b -27.9 (significant). Section 7 asks for at least 10 queries of a type, so no recommendation is made.
+- Limits of the first pass: model judges only (no person reviewed), four ledgers written by a model, truncated snippets, December ledgers against a 2026-11-10 snapshot, and two controls that score 0 for every method.
 
 ## IMPLEMENTATION CHECKLIST
 

@@ -188,15 +188,24 @@ The collected files hold internal conversation text and may hold personal data. 
 - q006 is a control: the as-of memory holds nothing about KD-7242, and the `ticket` command returns 0 items.
 - Ledger drafts for the pilot are in `test/q002..q007/phase2/ledger-draft.md`. They wait for the owner's adjudication.
 
+## Execution note, 2026-12-04 (Phase 2 first pass)
+
+- Scorer: `bench/gold_score.py` (Tier A only; Tier B is Not measured). Commands `pack` (needs `phase2/ledger.md`, writes blind context copies and the CSV templates) and `score` (`--unblind` for the report).
+- Ledgers: q002 to q007 are the model drafts with the owner's weights. q001 and q008 to q010 were written by a model on 2026-12-04 at the owner's request, from primary sources only (repository files; for q008 the public man pages), before any result was opened. The owner has not yet reviewed them.
+- Judging: option 2 was chosen by the owner. One model judge per query read only the blind packs (labels, not method names) and filled `facts.csv`, `items.csv` and `recency.csv`, with evidence lines in `judge-notes.md`. The owner reviews a sample.
+- Rules fixed during the first pass: coverage counts only facts whose Basis contains `memory`; a derivative item counts as not useful; authority is the mean over useful items by archive (worklog 80, chat turn and `prompt.log` 70, `chat:artifacts` 50) and is 0 when a label has no useful item; recency is 100, 50 or 0 (100 for the newest relevant dated material, 50 for older relevant material, 0 for none); freshness is Not measured for a query with no latest-state fact (q004, q008), and then its Tier A overall is Not measured too.
+- Checks: key strings were searched in the packs and agreed with the judges' scores (q002, q003, q004, q005, q006, q007). Item rows without a block in the context were removed (q007 label E). Recency values from three judges were normalized to the 100, 50, 0 rule.
+- Controls with no answer in the memory: q006 and q008.
+
 ## IMPLEMENTATION CHECKLIST
 
 1. [ ] Owner: provide the phrases (`queries.tsv`) and answer the open questions of section 11.
 2. [x] Freeze the snapshot (`sweep-memory`, cutoff, hashes, data copy) and list the exclusions.
 3. [x] Write `bench/gold_collect.py` (methods 1 to 5, folder layout, `meta.json`, failures, blind map).
 4. [x] Dry run on 2 queries (q001 on 2026-11-10; q002 to q007 on 2026-12-01); check the folders, the budget, the exclusions and the determinism.
-5. [ ] Pilot: 6 queries, Phase 1 and Phase 2; report the effort and fix the rules.
+5. [~] Pilot: 6 queries, Phase 1 and Phase 2 (first pass by a model judge done 2026-12-04; owner review open); report the effort and fix the rules.
 6. [ ] Full set: Phase 1 for all queries.
-7. [ ] Write `bench/gold_score.py` (score sheets from the ledgers, ranks per category, bootstrap, tables) and test it on the pilot.
+7. [x] Write `bench/gold_score.py` (score sheets from the ledgers, ranks per category, bootstrap, tables) and test it on the pilot.
 8. [ ] Owner: ledgers, then fact and item scoring per blind label; second reviewer for every fifth query.
 9. [ ] Tier B if chosen: isolated answers, claim scoring.
 10. [ ] Unblind, compute the tables of section 6.4, write the report in `docs/` and the decision log entry.

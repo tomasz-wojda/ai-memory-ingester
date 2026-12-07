@@ -200,6 +200,18 @@ The collected files hold internal conversation text and may hold personal data. 
 - First-pass result (Tier A overall, mean over 8 queries; q004 and q008 have no latest-state fact and are not in the overall): 01b grep 13.4, 02 engine 41.3, 03 bm25 40.9, 04 mmarco 42.9, 05 bge 46.5; 01a replay 0.0 (5 queries), 02b ticket 23.1 (2 queries). Paired bootstrap against method 2: bge +5.2 (interval 2.3 to 7.9, significant), mmarco +1.5 (not significant), bm25 -0.4 (not significant), 01b -27.9 (significant). Section 7 asks for at least 10 queries of a type, so no recommendation is made.
 - Limits of the first pass: model judges only (no person reviewed), four ledgers written by a model, truncated snippets, December ledgers against a 2026-11-10 snapshot, and two controls that score 0 for every method.
 
+## Execution note, 2026-12-07 (queries q011 to q020 and the 50 KB run)
+
+- Replay arm 1a checked: its 0.0 matches what the agent did (a blind head or tail read of `prompt.log` in q002, q003, q005, q007). It is an example of agent behaviour, not a measure of method 1.
+- Ten more session-mined queries were added (q011 to q020: seven topic, three ticket) and collected on as-of snapshots. Their ledgers were written by model agents from primary sources (the session transcripts), before any result was read. No person reviewed them.
+- Leak found and fixed: the as-of snapshot of q012 held a `prompt.log` entry with the query text, stamped before the session start. It was removed and q012 was collected again. A search of the other session-mined snapshots for the query text found no other hit.
+- Rule added: a fact that the query session itself created after the as-of time gets Basis `live` and does not count for coverage. Result: q012, q014, q015 and q018 have no eligible fact (controls); q013 and q019 have one eligible fact of weight 1.
+- Judging: blind model judges per query, then a second pass that added item rows for text windows (the replay and grep arms). A judged label with no items scores 0 on precision and authority.
+- Scorer: `gold_score.py` now also writes `core_overall` (coverage, precision and authority, weights 25, 20, 10 rescaled to 100) for queries with no latest-state fact. Queries with no eligible fact are not in it. The `tier_a_overall` table is unchanged.
+- Core result, 16 queries (topic 11, ticket 4, recent 1), mean core_overall: 01a 12.3 (n=12), 01b 20.4, 02 engine 36.7, 02b ticket 36.1 (n=4), 03 bm25 30.8, 04 mmarco 39.5, 05 bge 41.3. Paired bootstrap against method 2: bge +4.6 (interval 2.4 to 7.0, 10 wins, 0 losses), mmarco +2.8 (0.2 to 5.3, 9 wins, 1 loss), bm25 -5.9 (not significant), 02b -6.8, 01b -16.3, 01a -26.8. The gain of bge comes mostly from precision. No recommendation is made until the owner has reviewed the judgments and ledgers.
+- 50 KB and 50 items (`--budget 50000 --items 50`), arms 2 to 5, judged for 6 queries (q001, q003, q011, q016, q017, q020): coverage rises by 8 to 17 points, precision falls by 6 to 39 points, core_overall changes by -8 to +3. At 50 KB the engine, mmarco and bge return nearly the same items, so the re-rank gain at 22 KB comes from the item order inside a limited budget. One query (q011) drives the coverage gain. The sample is too small for a bootstrap.
+- Limits: model judges and model-written ledgers only; items are truncated to excerpts; the six 50 KB queries are a small sample; the token cost of a larger context was not measured.
+
 ## IMPLEMENTATION CHECKLIST
 
 1. [ ] Owner: provide the phrases (`queries.tsv`) and answer the open questions of section 11.
@@ -207,7 +219,7 @@ The collected files hold internal conversation text and may hold personal data. 
 3. [x] Write `bench/gold_collect.py` (methods 1 to 5, folder layout, `meta.json`, failures, blind map).
 4. [x] Dry run on 2 queries (q001 on 2026-11-10; q002 to q007 on 2026-12-01); check the folders, the budget, the exclusions and the determinism.
 5. [~] Pilot: 6 queries, Phase 1 and Phase 2 (first pass by a model judge done 2026-12-04; owner review open); report the effort and fix the rules.
-6. [ ] Full set: Phase 1 for all queries.
+6. [~] Full set: Phase 1 done for q001 to q020 (20 of the planned 30); more queries needed for section 7.
 7. [x] Write `bench/gold_score.py` (score sheets from the ledgers, ranks per category, bootstrap, tables) and test it on the pilot.
 8. [ ] Owner: ledgers, then fact and item scoring per blind label; second reviewer for every fifth query.
 9. [ ] Tier B if chosen: isolated answers, claim scoring.
